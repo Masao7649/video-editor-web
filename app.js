@@ -1831,6 +1831,55 @@ async function importAudioFromURL(url) {
   importAudioFromURL(audioURL);
 })();
 
+// ---------- Lấy âm thanh từ Voice Clone (chiều ngược lại) ----------
+// Bên app Voice Clone: tạo giọng đọc rồi bấm "Lưu vào kho chung".
+// Bên app này: bấm nút dưới đây, chọn 1 file trong danh sách để lấy về làm nhạc nền.
+const CLONE_API = 'https://web-production-db13336f.up.railway.app';
+const fetchCloneAudioBtn = $('fetchCloneAudioBtn');
+const cloneAudioList = $('cloneAudioList');
+
+function cloneAudioLabel(name) {
+  // Tên file dạng "em-anh-chi-ba-con-a1b2c3d4.mp3" -> "em anh chi ba con"
+  let s = (name || '').replace(/\.mp3$/i, '').replace(/-[0-9a-f]{8}$/i, '');
+  return (s.replace(/-/g, ' ').trim() || 'Giọng đọc');
+}
+
+function cloneAudioDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+async function fetchCloneAudioList() {
+  cloneAudioList.innerHTML = '<p class="hint">Đang tải danh sách...</p>';
+  try {
+    const res = await fetch(CLONE_API + '/api/tts-exports');
+    if (!res.ok) throw new Error('fetch ' + res.status);
+    const data = await res.json();
+    const items = data.items || [];
+    if (!items.length) {
+      cloneAudioList.innerHTML = '<p class="hint">Chưa có âm thanh nào. Hãy tạo giọng đọc bên app Voice Clone rồi bấm "Lưu vào kho chung".</p>';
+      return;
+    }
+    cloneAudioList.innerHTML = '';
+    items.forEach((it) => {
+      const b = document.createElement('button');
+      b.className = 'btn clone-audio-item';
+      b.textContent = cloneAudioLabel(it.name) + ' • ' + cloneAudioDate(it.created_at);
+      b.addEventListener('click', async () => {
+        toast('Đang tải âm thanh...');
+        await importAudioFromURL(it.url);
+      });
+      cloneAudioList.appendChild(b);
+    });
+  } catch (e) {
+    cloneAudioList.innerHTML = '<p class="hint">Không tải được danh sách. Kiểm tra mạng rồi bấm lại.</p>';
+  }
+}
+fetchCloneAudioBtn.addEventListener('click', fetchCloneAudioList);
+
 // ---------- Khởi động ----------
 updateFilterUI();
 updateSpeedUI();
