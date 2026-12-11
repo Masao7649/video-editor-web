@@ -199,6 +199,17 @@
       </div>
       <p class="row label">Tốc độ nhạc</p>
       <div class="chips" id="musicSpeedBtns"></div>
+      <div id="musicTrim" class="hidden">
+        <p class="row label">Cắt nhạc</p>
+        <label class="slider-label">Bắt đầu <span id="trimMusicStartVal">0:00</span></label>
+        <input type="range" id="trimMusicStart" min="0" max="10" step="0.1" value="0">
+        <label class="slider-label">Kết thúc <span id="trimMusicEndVal">0:00</span></label>
+        <input type="range" id="trimMusicEnd" min="0" max="10" step="0.1" value="10">
+        <div class="row">
+          <button class="btn" id="trimMusicSplitBtn">Cắt tại vị trí đang phát</button>
+          <button class="btn" id="trimMusicResetBtn">Đặt lại toàn bộ</button>
+        </div>
+      </div>
       <hr>
       <h4>Tách âm thanh từ video</h4>
       <p class="hint">Lấy âm thanh từ một video khác để làm nhạc nền, giống như tính năng tách âm thanh trong CapCut.</p>

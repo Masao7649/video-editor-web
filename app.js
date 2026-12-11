@@ -1097,6 +1097,7 @@ function updateAudioUI() {
   musicVolVal.textContent = Math.round((music ? music.volume : 0.8) * 100) + '%';
   musicLoopBtn.textContent = 'Lặp lại: ' + ((music && music.loop) ? 'Bật' : 'Tắt');
   updateMusicSpeedUI();
+  updateMusicTrimUI();
 }
 
 // Tốc độ nhạc (tua nhanh/chậm giọng đọc, nhạc nền)
@@ -1122,6 +1123,97 @@ function setMusicSpeed(s) {
 function updateMusicSpeedUI() {
   musicSpeedBtns.querySelectorAll('button').forEach((b) =>
     b.classList.toggle('active', parseFloat(b.dataset.speed) === musicSpeed));
+}
+
+// ---------- Cắt nhạc (trim start/end, kiểu CapCut) ----------
+const trimMusicStart = $('trimMusicStart');
+const trimMusicEnd = $('trimMusicEnd');
+const trimMusicStartVal = $('trimMusicStartVal');
+const trimMusicEndVal = $('trimMusicEndVal');
+const trimMusicSplitBtn = $('trimMusicSplitBtn');
+const trimMusicResetBtn = $('trimMusicResetBtn');
+const musicTrim = $('musicTrim');
+
+function updateMusicTrimUI() {
+  const has = !!music;
+  musicTrim.classList.toggle('hidden', !has);
+  if (!has) return;
+  const dur = music.buffer.duration;
+  const t0 = music.trimStart || 0;
+  const t1 = music.trimEnd || dur;
+  trimMusicStart.max = dur;
+  trimMusicEnd.max = dur;
+  trimMusicStart.value = t0;
+  trimMusicEnd.value = t1;
+  trimMusicStartVal.textContent = fmt(t0);
+  trimMusicEndVal.textContent = fmt(t1);
+}
+
+// Vị trí hiện tại trong file nhạc (tính cả khi đang phát).
+function currentMusicPos() {
+  if (!music) return 0;
+  let pos = music.offset;
+  if (music.playing && audioCtx) {
+    pos = music.startOffset + (audioCtx.currentTime - music.startedAt) * musicSpeed;
+    const t0 = music.trimStart || 0;
+    const t1 = music.trimEnd || music.buffer.duration;
+    if (music.loop && t1 > t0) pos = t0 + ((pos - t0) % (t1 - t0));
+    else pos = Math.min(pos, t1);
+  }
+  return pos;
+}
+
+trimMusicStart.addEventListener('input', () => {
+  if (!music) return;
+  const dur = music.buffer.duration;
+  let v = parseFloat(trimMusicStart.value);
+  v = Math.max(0, Math.min(v, (music.trimEnd || dur) - 0.1));
+  music.trimStart = v;
+  trimMusicStart.value = v;
+  trimMusicStartVal.textContent = fmt(v);
+});
+trimMusicEnd.addEventListener('input', () => {
+  if (!music) return;
+  const dur = music.buffer.duration;
+  let v = parseFloat(trimMusicEnd.value);
+  v = Math.max((music.trimStart || 0) + 0.1, Math.min(v, dur));
+  music.trimEnd = v;
+  trimMusicEnd.value = v;
+  trimMusicEndVal.textContent = fmt(v);
+});
+// Áp dụng khoảng cắt khi thả thanh trượt.
+trimMusicStart.addEventListener('change', restartMusicForTrim);
+trimMusicEnd.addEventListener('change', restartMusicForTrim);
+trimMusicSplitBtn.addEventListener('click', () => {
+  if (!music) return;
+  const pos = currentMusicPos();
+  if (pos <= (music.trimStart || 0) + 0.1) {
+    toast('Hãy phát một lúc rồi mới cắt tại đây.');
+    return;
+  }
+  music.trimEnd = pos;
+  music.offset = Math.min(music.offset, pos);
+  updateMusicTrimUI();
+  if (music.playing) { pauseMusic(); startMusic(); }
+  toast('Đã cắt nhạc tại ' + fmt(pos));
+});
+trimMusicResetBtn.addEventListener('click', () => {
+  if (!music) return;
+  music.trimStart = 0;
+  music.trimEnd = music.buffer.duration;
+  music.offset = 0;
+  updateMusicTrimUI();
+  if (music.playing) { pauseMusic(); startMusic(); }
+  toast('Đã đặt lại toàn bộ nhạc');
+});
+
+function restartMusicForTrim() {
+  if (!music) return;
+  if (music.playing) {
+    pauseMusic();
+    startMusic();
+  }
+  updateMusicTrimUI();
 }
 
 volSlider.addEventListener('input', () => {
@@ -1172,16 +1264,21 @@ async function onMusicFile(file) {
   try {
     const buf = await file.arrayBuffer();
     const audioBuf = await audioCtx.decodeAudioData(buf);
-    pauseMusic();
-    music = {
-      name: file.name, buffer: audioBuf, volume: parseFloat(musicVolSlider.value) || 0.8,
-      loop: true, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false
-    };
-    updateAudioUI();
+    setMusicTrack(file.name, audioBuf, true);
     toast('Đã thêm nhạc nền: ' + file.name);
   } catch (e) {
     toast('Không đọc được file nhạc này.');
   }
+}
+
+function setMusicTrack(name, buffer, loop) {
+  pauseMusic();
+  music = {
+    name, buffer, volume: parseFloat(musicVolSlider.value) || 0.8,
+    loop, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false,
+    trimStart: 0, trimEnd: buffer.duration
+  };
+  updateAudioUI();
 }
 
 function startMusic() {
@@ -1191,22 +1288,29 @@ function startMusic() {
   src.buffer = music.buffer;
   src.loop = music.loop;
   src.playbackRate.value = musicSpeed;
+  const t0 = music.trimStart || 0;
+  const t1 = music.trimEnd || music.buffer.duration;
+  if (music.loop) {
+    src.loopStart = t0;
+    src.loopEnd = t1;
+  }
+  // Vị trí phát, kẹp trong khoảng đã cắt; nếu đã qua cuối thì quay về đầu khoảng.
+  let start = music.offset;
+  if (start < t0 || start >= t1) start = t0;
   src.connect(musicGain);
   musicGain.gain.value = music.volume;
-  const off = music.loop
-    ? (music.offset % music.buffer.duration)
-    : Math.min(music.offset, music.buffer.duration);
-  src.start(0, off);
+  if (music.loop) src.start(0, start);
+  else src.start(0, start, Math.max(0.05, t1 - start));
   src.onended = () => {
     if (music && music.source === src && !music.loop) {
       music.playing = false;
-      music.offset = 0;
+      music.offset = t0;
       music.source = null;
     }
   };
   music.source = src;
   music.startedAt = audioCtx.currentTime;
-  music.startOffset = off;
+  music.startOffset = start;
   music.playing = true;
 }
 
@@ -1224,10 +1328,16 @@ function pauseMusic() {
   if (!music || !music.playing || !music.source || !audioCtx) return;
   // Thời gian trôi theo tốc độ phát (phát 2x thì 1 giây thật = 2 giây nhạc).
   const elapsed = (audioCtx.currentTime - music.startedAt) * musicSpeed;
-  const pos = music.startOffset + elapsed;
-  music.offset = music.loop
-    ? (pos % music.buffer.duration)
-    : Math.min(pos, music.buffer.duration);
+  let pos = music.startOffset + elapsed;
+  const t0 = music.trimStart || 0;
+  const t1 = music.trimEnd || music.buffer.duration;
+  if (music.loop && t1 > t0) {
+    // Lặp trong khoảng đã cắt.
+    pos = t0 + ((pos - t0) % (t1 - t0));
+  } else {
+    pos = Math.min(pos, t1);
+  }
+  music.offset = pos;
   music.playing = false;
   stopMusicSource();
 }
@@ -1299,13 +1409,7 @@ async function finishVoiceover() {
   try {
     const buf = await blob.arrayBuffer();
     const audioBuf = await audioCtx.decodeAudioData(buf);
-    pauseMusic();
-    music = {
-      name: 'Lời thoại thu âm', buffer: audioBuf,
-      volume: parseFloat(musicVolSlider.value) || 0.8,
-      loop: false, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false
-    };
-    updateAudioUI();
+    setMusicTrack('Lời thoại thu âm', audioBuf, false);
     toast('Đã thu âm xong, đã đặt làm lời thoại');
   } catch (e) {
     toast('Không đọc được file thu âm này.');
@@ -1444,13 +1548,7 @@ async function finishExtraction(chunks, mime, ext) {
   try {
     const buf = await blob.arrayBuffer();
     const audioBuf = await audioCtx.decodeAudioData(buf);
-    pauseMusic();
-    music = {
-      name: base + '-audio' + ext, buffer: audioBuf,
-      volume: parseFloat($('musicVolSlider').value) || 0.8,
-      loop: true, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false
-    };
-    updateAudioUI();
+    setMusicTrack(base + '-audio' + ext, audioBuf, true);
     toast('Đã tách âm thanh xong, đã đặt làm nhạc nền');
   } catch (e) {
     toast('Đã tách xong file âm thanh, nhưng trình duyệt không giải mã được để làm nhạc nền. Bạn vẫn tải file xuống được.');
@@ -1690,13 +1788,7 @@ async function importAudioFromURL(url) {
     if (!res.ok) throw new Error('fetch ' + res.status);
     const buf = await res.arrayBuffer();
     const audioBuf = await audioCtx.decodeAudioData(buf);
-    pauseMusic();
-    music = {
-      name: 'Giọng đọc từ Voice Clone', buffer: audioBuf,
-      volume: parseFloat(musicVolSlider.value) || 0.8,
-      loop: true, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false
-    };
-    updateAudioUI();
+    setMusicTrack('Giọng đọc từ Voice Clone', audioBuf, true);
     toast('Đã nhận giọng đọc, đã đặt làm nhạc nền');
   } catch (e) {
     toast('Không tải được file âm thanh (link có thể đã hết hạn 24 giờ). Bạn tải mp3 xuống rồi chọn làm nhạc nền nhé.');
