@@ -30,7 +30,7 @@ const videoInput = $('videoInput');
 const musicInput = $('musicInput');
 const emptyState = $('emptyState');
 
-const PALETTE = ['#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#ff375f', '#64d2ff'];
+const PALETTE = ['#dbeafe', '#ffe4e6', '#fef3c7', '#e0e7ff', '#d1fae5', '#f3e8ff'];
 const TEXT_COLORS = ['#FFFFFF', '#000000', '#FFD60A', '#FF3B30', '#34C759', '#0A84FF', '#FF375F', '#FF9500'];
 
 // ---------- Trạng thái ----------
