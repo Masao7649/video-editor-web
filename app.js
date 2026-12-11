@@ -871,6 +871,32 @@ function updateAudioUI() {
   musicVolSlider.value = music ? music.volume : 0.8;
   musicVolVal.textContent = Math.round((music ? music.volume : 0.8) * 100) + '%';
   musicLoopBtn.textContent = 'Lặp lại: ' + ((music && music.loop) ? 'Bật' : 'Tắt');
+  updateMusicSpeedUI();
+}
+
+// Tốc độ nhạc (tua nhanh/chậm giọng đọc, nhạc nền)
+let musicSpeed = 1;
+const musicSpeedBtns = $('musicSpeedBtns');
+SPEEDS.forEach((s) => {
+  const b = document.createElement('button');
+  b.dataset.speed = s;
+  b.textContent = s + 'x';
+  b.addEventListener('click', () => setMusicSpeed(s));
+  musicSpeedBtns.appendChild(b);
+});
+
+function setMusicSpeed(s) {
+  // Đang phát thì ghi nhớ vị trí theo tốc độ cũ rồi phát tiếp với tốc độ mới.
+  const wasPlaying = !!(music && music.playing);
+  if (wasPlaying) pauseMusic();
+  musicSpeed = s;
+  if (wasPlaying) startMusic();
+  updateMusicSpeedUI();
+}
+
+function updateMusicSpeedUI() {
+  musicSpeedBtns.querySelectorAll('button').forEach((b) =>
+    b.classList.toggle('active', parseFloat(b.dataset.speed) === musicSpeed));
 }
 
 volSlider.addEventListener('input', () => {
@@ -939,6 +965,7 @@ function startMusic() {
   const src = audioCtx.createBufferSource();
   src.buffer = music.buffer;
   src.loop = music.loop;
+  src.playbackRate.value = musicSpeed;
   src.connect(musicGain);
   musicGain.gain.value = music.volume;
   const off = music.loop
@@ -970,7 +997,8 @@ function stopMusicSource() {
 // Tạm dừng nhạc nhưng nhớ vị trí để phát tiếp
 function pauseMusic() {
   if (!music || !music.playing || !music.source || !audioCtx) return;
-  const elapsed = audioCtx.currentTime - music.startedAt;
+  // Thời gian trôi theo tốc độ phát (phát 2x thì 1 giây thật = 2 giây nhạc).
+  const elapsed = (audioCtx.currentTime - music.startedAt) * musicSpeed;
   const pos = music.startOffset + elapsed;
   music.offset = music.loop
     ? (pos % music.buffer.duration)
