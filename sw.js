@@ -1,6 +1,6 @@
 /* Service worker cho Video Editor (PWA).
    Cache-first cho tài nguyên tĩnh, network-first cho điều hướng. */
-const CACHE = 'video-editor-v5';
+const CACHE = 'video-editor-v6';
 const CORE = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json'];
 const ICONS = ['icon-192.png', 'icon-512.png', 'icon-512-maskable.png'];
 
@@ -25,8 +25,13 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const req = event.request;
-  if (req.mode === 'navigate') {
-    // Điều hướng: ưu tiên mạng, rớt mạng thì dùng bản đã lưu.
+  const url = new URL(req.url);
+  // Mã app (app.js, index.html, điều hướng): ưu tiên mạng để luôn chạy bản
+  // mới nhất (kể cả khi mở bằng link ?audio=...), rớt mạng thì dùng bản đã lưu.
+  const isAppCode = req.mode === 'navigate'
+    || url.pathname.endsWith('/app.js')
+    || url.pathname.endsWith('/index.html');
+  if (isAppCode) {
     event.respondWith(
       fetch(req)
         .then((res) => {
@@ -37,7 +42,8 @@ self.addEventListener('fetch', (event) => {
         .catch(() => caches.match(req).then((cached) => cached || caches.match('index.html')))
     );
   } else {
-    // Tài nguyên tĩnh: dùng bản đã lưu trước, chưa có thì tải rồi lưu lại.
+    // Tài nguyên tĩnh khác (icon, manifest): dùng bản đã lưu trước,
+    // chưa có thì tải rồi lưu lại.
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
