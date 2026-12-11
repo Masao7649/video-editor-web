@@ -21,6 +21,7 @@ const panelWrap = $('panelWrap');
 const toolbar = $('toolbar');
 const toastEl = $('toast');
 const exportModal = $('exportModal');
+const exportProgress = $('exportProgress');
 const exportBar = $('exportBar');
 const exportLabel = $('exportLabel');
 const exportBtn = $('exportBtn');
@@ -1592,7 +1593,10 @@ function pickMime() {
 }
 
 function startExport() {
-  if (!videoReady) { toast('Hãy nhập video trước'); return; }
+  if (!videoReady || !segments.length || totalDuration() <= 0) {
+    toast('Hãy nhập video trước');
+    return;
+  }
   if (isExporting) return;
   if (!window.MediaRecorder) {
     toast('Trình duyệt này không hỗ trợ xuất video (thiếu MediaRecorder).');
@@ -1625,6 +1629,7 @@ function startExportAfterAudio() {
   exportMime = mime;
   exportBeginDone = false;
   recChunks = [];
+  exportProgress.classList.remove('hidden');
   exportDone.classList.add('hidden');
   exportModal.classList.remove('hidden');
   document.body.classList.add('exporting');
@@ -1730,6 +1735,12 @@ function onExportStop() {
     return;
   }
   const blob = new Blob(chunks, { type: mime });
+  if (!blob.size) {
+    // Ghi được file trống (video không phát được) -> báo lỗi, không nhận là xong.
+    exportModal.classList.add('hidden');
+    toast('Xuất video thất bại (file trống). Hãy phát thử video rồi xuất lại.');
+    return;
+  }
   const ext = mime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
   const now = new Date();
   const pad2 = (n) => String(n).padStart(2, '0');
@@ -1741,6 +1752,7 @@ function onExportStop() {
   downloadLink.textContent = 'Tải video xuống (' + fname + ')';
   exportLabel.textContent = 'Xuất xong! (' + fmt(totalDuration()) + ')';
   exportBar.style.width = '100%';
+  exportProgress.classList.add('hidden');
   exportDone.classList.remove('hidden');
   downloadLink.click();
   toast('Đã xuất xong video');
@@ -1758,6 +1770,12 @@ exportBtn.addEventListener('click', startExport);
 $('cancelExportBtn').addEventListener('click', cancelExport);
 $('closeExportBtn').addEventListener('click', () => {
   exportModal.classList.add('hidden');
+});
+// Bấm ra ngoài thẻ (khi không còn đang xuất) thì đóng bảng xuất.
+exportModal.addEventListener('click', (e) => {
+  if (e.target === exportModal && !isExporting) {
+    exportModal.classList.add('hidden');
+  }
 });
 
 // ---------- Chuyển bảng công cụ ----------

@@ -275,11 +275,13 @@
 <!-- Hộp thoại xuất video -->
 <div id="exportModal" class="hidden">
   <div class="modal-card">
-    <h3>Đang xuất video...</h3>
-    <div class="progress"><div id="exportBar"></div></div>
-    <p id="exportLabel">0:00 / 0:00</p>
-    <p class="hint">Xuất chạy theo thời gian thực: video 1 phút mất khoảng 1 phút để xuất. Hãy giữ app mở trong lúc xuất.</p>
-    <button class="btn danger" id="cancelExportBtn">Hủy</button>
+    <div id="exportProgress">
+      <h3>Đang xuất video...</h3>
+      <div class="progress"><div id="exportBar"></div></div>
+      <p id="exportLabel">0:00 / 0:00</p>
+      <p class="hint">Xuất chạy theo thời gian thực: video 1 phút mất khoảng 1 phút để xuất. Hãy giữ app mở trong lúc xuất.</p>
+      <button class="btn danger" id="cancelExportBtn">Hủy</button>
+    </div>
     <div id="exportDone" class="hidden">
       <p class="done-title">Xuất xong!</p>
       <a id="downloadLink" href="#" download>Tải video xuống</a>
