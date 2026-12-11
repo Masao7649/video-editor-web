@@ -38,6 +38,12 @@ const cancelExtractBtn = $('cancelExtractBtn');
 const extractDone = $('extractDone');
 const extractDoneText = $('extractDoneText');
 const extractDownloadLink = $('extractDownloadLink');
+const undoBtn = $('undoBtn');
+const redoBtn = $('redoBtn');
+const ratioBtns = $('ratioBtns');
+const rotateBtn = $('rotateBtn');
+const flipBtn = $('flipBtn');
+const frameInfo = $('frameInfo');
 const emptyState = $('emptyState');
 
 const PALETTE = ['#dbeafe', '#ffe4e6', '#fef3c7', '#e0e7ff', '#d1fae5', '#f3e8ff'];
@@ -71,9 +77,18 @@ let extractDest = null;
 let extracting = null;   // {fileName, duration, recorder, chunks, mime, ext, rafId, done}
 let extractObjectURL = '';
 
-let texts = [];             // {id, text, start, end, position, align, size, color}
+let texts = [];             // {id, text, start, end, position, align, size, color, anim}
 let selectedTextId = null;
 let textIdCounter = 1;
+
+// Khung hình: tỉ lệ + xoay/lật (kiểu CapCut)
+let ratio = 'original';     // 'original' | '9:16' | '16:9' | '1:1'
+let rotation = 0;           // số lần xoay 90° (0-3)
+let flipH = false;
+
+// Lịch sử Hoàn tác / Làm lại
+let history = [];
+let historyIdx = -1;
 
 let filterState = { brightness: 1, contrast: 1, saturate: 1, grayscale: 0, sepia: 0, hueRotate: 0 };
 let activePreset = 'Gốc';
@@ -313,7 +328,18 @@ function drawFrame() {
   if (!videoReady) return;
   ctx.filter = buildFilterString();
   if (videoEl.readyState >= 2) {
-    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    // Vẽ video vừa khung (cover, cắt phần thừa) + xoay/lật.
+    const rot = ((rotation % 4) + 4) % 4;
+    const effW = (rot % 2 === 1) ? videoHeight : videoWidth;
+    const effH = (rot % 2 === 1) ? videoWidth : videoHeight;
+    const scale = Math.max(canvas.width / effW, canvas.height / effH);
+    const dw = videoWidth * scale, dh = videoHeight * scale;
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    if (rot) ctx.rotate(rot * Math.PI / 2);
+    if (flipH) ctx.scale(-1, 1);
+    ctx.drawImage(videoEl, -dw / 2, -dh / 2, dw, dh);
+    ctx.restore();
   } else {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -336,6 +362,14 @@ function drawTexts() {
   const now = timelineTime;
   for (const t of texts) {
     if (now < t.start || now > t.end) continue;
+    // Hiệu ứng xuất hiện trong 0,5 giây đầu.
+    const age = now - t.start;
+    let alpha = 1, dy = 0;
+    if (t.anim === 'fade' && age < 0.5) alpha = age / 0.5;
+    if (t.anim === 'slide' && age < 0.5) {
+      alpha = age / 0.5;
+      dy = (1 - age / 0.5) * 40;
+    }
     const pad = Math.round(t.size * 0.35);
     const maxW = canvas.width - pad * 2;
     let fs = t.size;
@@ -367,14 +401,134 @@ function drawTexts() {
     if (t.position === 'top') y = boxH / 2 + pad;
     else if (t.position === 'center') y = canvas.height / 2;
     else y = canvas.height - boxH / 2 - pad;
+    y += dy;
     const by = y - boxH / 2;
+    ctx.save();
+    ctx.globalAlpha = alpha;
     roundRectPath(bx, by, boxW, boxH, Math.round(fs * 0.3));
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fill();
     ctx.fillStyle = t.color;
     ctx.fillText(t.text, x, y);
+    ctx.restore();
   }
 }
+
+// ---------- Lịch sử Hoàn tác / Làm lại ----------
+function snapshotState() {
+  return {
+    segments: JSON.parse(JSON.stringify(segments)),
+    texts: JSON.parse(JSON.stringify(texts)),
+    speed, ratio, rotation, flipH,
+    filterState: { ...filterState },
+  };
+}
+
+// Ghi lại trạng thái SAU mỗi lần sửa, để Hoàn tác quay về trạng thái trước đó.
+function pushHistory() {
+  if (!videoReady) return;
+  history = history.slice(0, historyIdx + 1);
+  history.push(snapshotState());
+  if (history.length > 30) history.shift();
+  historyIdx = history.length - 1;
+  updateHistoryUI();
+}
+
+function applySnapshot(s) {
+  segments = JSON.parse(JSON.stringify(s.segments));
+  texts = JSON.parse(JSON.stringify(s.texts));
+  speed = s.speed;
+  ratio = s.ratio;
+  rotation = s.rotation;
+  flipH = s.flipH;
+  filterState = { ...s.filterState };
+  selectedSegment = Math.min(selectedSegment, Math.max(0, segments.length - 1));
+  selectedTextId = null;
+  videoEl.playbackRate = speed;
+  applyRatio();
+  renderTimeline();
+  updateTrimUI();
+  renderTextList();
+  updateTextEditUI();
+  updateFilterUI();
+  updateSpeedUI();
+  updateFrameUI();
+  updateTimeLabel();
+  drawFrame();
+}
+
+function undo() {
+  if (historyIdx <= 0) return;
+  historyIdx--;
+  applySnapshot(history[historyIdx]);
+  updateHistoryUI();
+}
+
+function redo() {
+  if (historyIdx >= history.length - 1) return;
+  historyIdx++;
+  applySnapshot(history[historyIdx]);
+  updateHistoryUI();
+}
+
+function updateHistoryUI() {
+  undoBtn.disabled = historyIdx <= 0;
+  redoBtn.disabled = historyIdx >= history.length - 1;
+}
+
+// ---------- Khung hình (tỉ lệ + xoay/lật) ----------
+function applyRatio() {
+  if (!videoWidth || !videoHeight) return;
+  if (ratio === '9:16') { canvas.width = 720; canvas.height = 1280; }
+  else if (ratio === '16:9') { canvas.width = 1280; canvas.height = 720; }
+  else if (ratio === '1:1') { canvas.width = 720; canvas.height = 720; }
+  else {
+    const scale = Math.min(1, 1280 / Math.max(1, videoWidth));
+    canvas.width = Math.max(2, Math.round(videoWidth * scale));
+    canvas.height = Math.max(2, Math.round(videoHeight * scale));
+  }
+  resLabel.textContent = canvas.width + '×' + canvas.height;
+  if (videoReady) drawFrame();
+}
+
+function setRatio(r) {
+  ratio = r;
+  applyRatio();
+  updateFrameUI();
+  pushHistory();
+}
+
+function rotateVideo() {
+  rotation = (rotation + 1) % 4;
+  drawFrame();
+  updateFrameUI();
+  pushHistory();
+}
+
+function flipVideo() {
+  flipH = !flipH;
+  drawFrame();
+  updateFrameUI();
+  pushHistory();
+}
+
+function updateFrameUI() {
+  ratioBtns.querySelectorAll('button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.ratio === ratio));
+  rotateBtn.textContent = 'Xoay 90°' + (rotation ? ' (' + (rotation * 90) + '°)' : '');
+  flipBtn.textContent = 'Lật ngang: ' + (flipH ? 'Bật' : 'Tắt');
+  frameInfo.textContent = 'Khung hình: ' + canvas.width + '×' + canvas.height
+    + (rotation ? ' · xoay ' + (rotation * 90) + '°' : '')
+    + (flipH ? ' · đã lật ngang' : '');
+}
+
+undoBtn.addEventListener('click', undo);
+redoBtn.addEventListener('click', redo);
+ratioBtns.querySelectorAll('button').forEach((b) => {
+  b.addEventListener('click', () => setRatio(b.dataset.ratio));
+});
+rotateBtn.addEventListener('click', rotateVideo);
+flipBtn.addEventListener('click', flipVideo);
 
 // ---------- Dòng thời gian (giao diện) ----------
 function renderTimeline() {
@@ -457,9 +611,9 @@ function onVideoFile(file) {
     }
     videoWidth = videoEl.videoWidth;
     videoHeight = videoEl.videoHeight;
-    const scale = Math.min(1, 1280 / Math.max(1, videoWidth));
-    canvas.width = Math.max(2, Math.round(videoWidth * scale));
-    canvas.height = Math.max(2, Math.round(videoHeight * scale));
+    ratio = 'original';
+    rotation = 0;
+    flipH = false;
     segments = [{ srcStart: 0, srcEnd: videoDuration }];
     selectedSegment = 0;
     curSegIdx = 0;
@@ -469,8 +623,12 @@ function onVideoFile(file) {
     videoEl.currentTime = 0;
     videoEl.playbackRate = speed;
     videoReady = true;
+    applyRatio();
+    updateFrameUI();
+    history = [];
+    historyIdx = -1;
+    pushHistory();
     showEditor();
-    resLabel.textContent = videoWidth + '×' + videoHeight;
     renderTimeline();
     updateTrimUI();
     renderTextList();
@@ -512,6 +670,9 @@ function clearVideo() {
   timelineTime = 0;
   curSegIdx = 0;
   selectedSegment = 0;
+  history = [];
+  historyIdx = -1;
+  updateHistoryUI();
   showEmpty();
 }
 
@@ -581,6 +742,10 @@ trimEnd.addEventListener('input', () => {
   updateTrimUI();
 });
 
+// Ghi lịch sử khi thả thanh trượt (không ghi từng lần kéo).
+trimStart.addEventListener('change', pushHistory);
+trimEnd.addEventListener('change', pushHistory);
+
 $('splitBtn').addEventListener('click', () => {
   if (!videoReady) return;
   const t = timelineTime;
@@ -608,7 +773,19 @@ $('splitBtn').addEventListener('click', () => {
   seekToTimeline(t);
   renderTimeline();
   updateTrimUI();
+  pushHistory();
   toast('Đã tách thành 2 đoạn');
+});
+
+$('dupSegBtn').addEventListener('click', () => {
+  if (!videoReady || !segments[selectedSegment]) return;
+  const seg = segments[selectedSegment];
+  segments.splice(selectedSegment + 1, 0, { srcStart: seg.srcStart, srcEnd: seg.srcEnd });
+  selectedSegment = selectedSegment + 1;
+  renderTimeline();
+  updateTrimUI();
+  pushHistory();
+  toast('Đã nhân đôi đoạn');
 });
 
 $('deleteSegBtn').addEventListener('click', () => {
@@ -624,6 +801,7 @@ $('deleteSegBtn').addEventListener('click', () => {
   if (timelineTime > totalDuration()) seekToTimeline(totalDuration());
   renderTimeline();
   updateTrimUI();
+  pushHistory();
   toast('Đã xóa đoạn');
 });
 
@@ -639,6 +817,8 @@ const textSizeVal = $('textSizeVal');
 const colorSwatches = $('colorSwatches');
 const textStart = $('textStart');
 const textEnd = $('textEnd');
+const animBtns = $('animBtns');
+const stickerBtns = $('stickerBtns');
 
 TEXT_COLORS.forEach((c) => {
   const b = document.createElement('button');
@@ -650,6 +830,7 @@ TEXT_COLORS.forEach((c) => {
     if (!t) return;
     t.color = c;
     updateTextEditUI();
+    pushHistory();
   });
   colorSwatches.appendChild(b);
 });
@@ -663,14 +844,32 @@ function addText() {
   const end = Math.min(start + 3, total);
   const t = {
     id: textIdCounter++, text: val, start: start, end: end,
-    position: 'bottom', align: 'center', size: 32, color: '#FFFFFF'
+    position: 'bottom', align: 'center', size: 32, color: '#FFFFFF', anim: 'none'
   };
   texts.push(t);
   selectedTextId = t.id;
   newTextInput.value = '';
   renderTextList();
   updateTextEditUI();
+  pushHistory();
   toast('Đã thêm chữ');
+}
+
+function addSticker(emoji) {
+  if (!videoReady) { toast('Hãy nhập video trước'); return; }
+  const total = totalDuration();
+  const start = Math.min(timelineTime, total);
+  const end = Math.min(start + 3, total);
+  const t = {
+    id: textIdCounter++, text: emoji, start: start, end: end,
+    position: 'center', align: 'center', size: 64, color: '#FFFFFF', anim: 'none'
+  };
+  texts.push(t);
+  selectedTextId = t.id;
+  renderTextList();
+  updateTextEditUI();
+  pushHistory();
+  toast('Đã thêm nhãn dán');
 }
 
 function selectText(id) {
@@ -684,6 +883,7 @@ function deleteText(id) {
   if (selectedTextId === id) selectedTextId = null;
   renderTextList();
   updateTextEditUI();
+  pushHistory();
 }
 
 function renderTextList() {
@@ -729,6 +929,8 @@ function updateTextEditUI() {
     b.classList.toggle('active', b.dataset.align === t.align));
   colorSwatches.querySelectorAll('button').forEach((b) =>
     b.classList.toggle('active', b.dataset.color === t.color));
+  animBtns.querySelectorAll('button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.anim === (t.anim || 'none')));
 }
 
 $('addTextBtn').addEventListener('click', addText);
@@ -737,12 +939,26 @@ editTextInput.addEventListener('input', () => {
   const t = texts.find((x) => x.id === selectedTextId);
   if (t) t.text = editTextInput.value;
 });
+editTextInput.addEventListener('change', pushHistory);
+animBtns.querySelectorAll('button').forEach((b) => {
+  b.addEventListener('click', () => {
+    const t = texts.find((x) => x.id === selectedTextId);
+    if (!t) return;
+    t.anim = b.dataset.anim;
+    updateTextEditUI();
+    pushHistory();
+  });
+});
+stickerBtns.querySelectorAll('button').forEach((b) => {
+  b.addEventListener('click', () => addSticker(b.dataset.sticker));
+});
 posBtns.querySelectorAll('button').forEach((b) => {
   b.addEventListener('click', () => {
     const t = texts.find((x) => x.id === selectedTextId);
     if (!t) return;
     t.position = b.dataset.pos;
     updateTextEditUI();
+    pushHistory();
   });
 });
 alignBtns.querySelectorAll('button').forEach((b) => {
@@ -751,6 +967,7 @@ alignBtns.querySelectorAll('button').forEach((b) => {
     if (!t) return;
     t.align = b.dataset.align;
     updateTextEditUI();
+    pushHistory();
   });
 });
 textSize.addEventListener('input', () => {
@@ -759,6 +976,7 @@ textSize.addEventListener('input', () => {
   t.size = parseInt(textSize.value, 10);
   textSizeVal.textContent = t.size;
 });
+textSize.addEventListener('change', pushHistory);
 textStart.addEventListener('change', () => {
   const t = texts.find((x) => x.id === selectedTextId);
   if (!t) return;
@@ -766,6 +984,7 @@ textStart.addEventListener('change', () => {
   t.start = Math.max(0, Math.min(parseFloat(textStart.value) || 0, t.end - 0.1, total));
   textStart.value = t.start.toFixed(1);
   renderTextList();
+  pushHistory();
 });
 textEnd.addEventListener('change', () => {
   const t = texts.find((x) => x.id === selectedTextId);
@@ -774,6 +993,7 @@ textEnd.addEventListener('change', () => {
   t.end = Math.max(t.start + 0.1, Math.min(parseFloat(textEnd.value) || 0, total));
   textEnd.value = t.end.toFixed(1);
   renderTextList();
+  pushHistory();
 });
 $('deleteTextBtn').addEventListener('click', () => {
   if (selectedTextId !== null) deleteText(selectedTextId);
@@ -802,6 +1022,7 @@ function applyPreset(name) {
   activePreset = name;
   Object.assign(filterState, PRESETS[name]);
   updateFilterUI();
+  pushHistory();
 }
 
 function updateFilterUI() {
@@ -830,6 +1051,9 @@ $('satSlider').addEventListener('input', (e) => {
   activePreset = '';
   updateFilterUI();
 });
+$('brightSlider').addEventListener('change', pushHistory);
+$('contrastSlider').addEventListener('change', pushHistory);
+$('satSlider').addEventListener('change', pushHistory);
 
 // ---------- Tốc độ ----------
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -847,6 +1071,7 @@ function setSpeed(s) {
   videoEl.playbackRate = s;
   if (videoReady) seekToTimeline(timelineTime);
   updateSpeedUI();
+  pushHistory();
 }
 
 function updateSpeedUI() {
@@ -1005,6 +1230,86 @@ function pauseMusic() {
     : Math.min(pos, music.buffer.duration);
   music.playing = false;
   stopMusicSource();
+}
+
+// ---------- Thu âm lời thoại (voiceover) ----------
+let voRecorder = null, voChunks = [], voStream = null, voTimerId = null, voStartAt = 0;
+const voBtn = $('voBtn');
+const voRecording = $('voRecording');
+const voStatus = $('voStatus');
+const voStopBtn = $('voStopBtn');
+
+voBtn.addEventListener('click', startVoiceover);
+voStopBtn.addEventListener('click', stopVoiceover);
+
+async function startVoiceover() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    toast('Trình duyệt này không hỗ trợ thu âm.');
+    return;
+  }
+  try {
+    voStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    toast('Cần cho phép dùng micro để thu âm.');
+    return;
+  }
+  const { mime } = pickAudioMime();
+  try {
+    voRecorder = mime ? new MediaRecorder(voStream, { mimeType: mime }) : new MediaRecorder(voStream);
+  } catch (e) {
+    toast('Không khởi động được bộ thu âm.');
+    voStream.getTracks().forEach((tr) => tr.stop());
+    voStream = null;
+    return;
+  }
+  voChunks = [];
+  voRecorder.ondataavailable = (e) => { if (e.data && e.data.size) voChunks.push(e.data); };
+  voRecorder.onstop = () => finishVoiceover();
+  pausePlayback();
+  pauseMusic();
+  voRecorder.start(250);
+  voStartAt = Date.now();
+  voBtn.classList.add('hidden');
+  voRecording.classList.remove('hidden');
+  voStatus.innerHTML = '<span class="rec-dot"></span> Đang thu âm... 0:00';
+  voTimerId = setInterval(() => {
+    const s = Math.floor((Date.now() - voStartAt) / 1000);
+    voStatus.innerHTML = '<span class="rec-dot"></span> Đang thu âm... ' + fmt(s);
+  }, 500);
+  toast('Đang thu âm, nói vào micro nhé');
+}
+
+function stopVoiceover() {
+  if (!voRecorder) return;
+  clearInterval(voTimerId);
+  voTimerId = null;
+  if (voRecorder.state !== 'inactive') { try { voRecorder.stop(); } catch (e) {} }
+  if (voStream) { voStream.getTracks().forEach((tr) => tr.stop()); voStream = null; }
+  voBtn.classList.remove('hidden');
+  voRecording.classList.add('hidden');
+}
+
+async function finishVoiceover() {
+  const mimeType = (voRecorder && voRecorder.mimeType) || 'audio/webm';
+  const blob = new Blob(voChunks, { type: mimeType });
+  voRecorder = null;
+  if (!blob.size) { toast('Không thu được âm thanh nào.'); return; }
+  ensureAudio();
+  if (!audioCtx) { toast('Trình duyệt này không hỗ trợ Web Audio.'); return; }
+  try {
+    const buf = await blob.arrayBuffer();
+    const audioBuf = await audioCtx.decodeAudioData(buf);
+    pauseMusic();
+    music = {
+      name: 'Lời thoại thu âm', buffer: audioBuf,
+      volume: parseFloat(musicVolSlider.value) || 0.8,
+      loop: false, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false
+    };
+    updateAudioUI();
+    toast('Đã thu âm xong, đã đặt làm lời thoại');
+  } catch (e) {
+    toast('Không đọc được file thu âm này.');
+  }
 }
 
 // ---------- Tách âm thanh từ video (kiểu CapCut) ----------
@@ -1412,6 +1717,8 @@ async function importAudioFromURL(url) {
 updateFilterUI();
 updateSpeedUI();
 updateAudioUI();
+updateFrameUI();
+updateHistoryUI();
 renderTextList();
 requestAnimationFrame(tick);
 

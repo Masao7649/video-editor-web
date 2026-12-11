@@ -63,6 +63,12 @@ body {
   color: var(--text);
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ---------- Nút bấm ---------- */
 .btn {
   appearance: none;
@@ -75,6 +81,17 @@ body {
   border-radius: 999px;
   cursor: pointer;
   min-height: 44px;
+}
+
+.btn.small {
+  font-size: 13px;
+  padding: 6px 10px;
+  min-height: 32px;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .btn:active { opacity: 0.7; }
@@ -583,6 +600,36 @@ label input[type="number"] { margin-top: 4px; }
 }
 
 #extractProgress, #extractDone { margin-top: 10px; }
+
+#voRecording { margin-top: 10px; }
+
+#voStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  margin: 10px 0;
+  color: var(--text);
+}
+
+.rec-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--danger);
+  flex: none;
+  animation: recPulse 1s ease-in-out infinite;
+}
+
+@keyframes recPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+#stickerBtns button {
+  font-size: 22px;
+  padding: 6px 10px;
+}
 
 .done-title {
   font-size: 16px;
