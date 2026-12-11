@@ -137,10 +137,10 @@ function toast(msg) {
 }
 
 // ---------- Âm thanh (Web Audio) ----------
-function ensureAudio() {
+async function ensureAudio() {
   if (!audioCtx) {
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
+    if (!AC) return false;
     audioCtx = new AC();
     // Chỉ gọi createMediaElementSource 1 lần cho 1 thẻ video (đổi src vẫn dùng được).
     videoSource = audioCtx.createMediaElementSource(videoEl);
@@ -155,7 +155,12 @@ function ensureAudio() {
     masterGain.connect(mediaDest);
     applyVolume();
   }
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  // Chờ context chạy hẳn rồi mới phát video: trên Safari, video nối vào
+  // context đang tạm dừng sẽ không tải/phát được (màn hình đen).
+  if (audioCtx.state === 'suspended') {
+    try { await audioCtx.resume(); } catch (e) {}
+  }
+  return audioCtx.state === 'running';
 }
 
 function applyVolume() {
@@ -216,9 +221,9 @@ function seekToTimeline(t) {
 }
 
 // ---------- Phát / tạm dừng ----------
-function play() {
+async function play() {
   if (!videoReady) return;
-  ensureAudio();
+  await ensureAudio();
   if (timelineTime >= totalDuration() - 0.01) seekToTimeline(0);
   const pos = timelineToSource(timelineTime);
   curSegIdx = pos.index;
@@ -1597,13 +1602,25 @@ function startExport() {
     toast('Trình duyệt này không hỗ trợ ghi hình từ canvas.');
     return;
   }
-  ensureAudio();
+  isExporting = true;
+  // Chờ audio chạy hẳn rồi mới bắt đầu ghi (đảm bảo video phát được).
+  ensureAudio().then((ok) => {
+    if (!ok) {
+      isExporting = false;
+      toast('Trình duyệt này không hỗ trợ Web Audio.');
+      return;
+    }
+    startExportAfterAudio();
+  });
+}
+
+function startExportAfterAudio() {
   const mime = pickMime();
   if (!mime) {
+    isExporting = false;
     toast('Không tìm thấy định dạng xuất được hỗ trợ trên trình duyệt này.');
     return;
   }
-  isExporting = true;
   exportCancelled = false;
   exportMime = mime;
   exportBeginDone = false;
@@ -1780,14 +1797,23 @@ toolbar.querySelectorAll('.tool').forEach((b) => {
 // App Voice Clone gửi mp3 lên kho chung rồi mở Video Editor kèm link ký;
 // bên này tải file về và đặt làm nhạc nền để lồng tiếng cho video.
 async function importAudioFromURL(url) {
-  ensureAudio();
-  if (!audioCtx) { toast('Trình duyệt này không hỗ trợ Web Audio.'); return; }
   try {
     toast('Đang tải giọng đọc...');
     const res = await fetch(url);
     if (!res.ok) throw new Error('fetch ' + res.status);
     const buf = await res.arrayBuffer();
-    const audioBuf = await audioCtx.decodeAudioData(buf);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { toast('Trình duyệt này không hỗ trợ Web Audio.'); return; }
+    // Giải mã bằng context riêng, KHÔNG nối videoEl vào Web Audio lúc này:
+    // nối video vào context đang tạm dừng sẽ khiến Safari chặn tải dữ liệu
+    // video nên màn hình đen.
+    const decCtx = new AC();
+    let audioBuf;
+    try {
+      audioBuf = await decCtx.decodeAudioData(buf);
+    } finally {
+      try { decCtx.close(); } catch (e) {}
+    }
     setMusicTrack('Giọng đọc từ Voice Clone', audioBuf, true);
     toast('Đã nhận giọng đọc, đã đặt làm nhạc nền');
   } catch (e) {
