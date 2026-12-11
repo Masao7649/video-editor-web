@@ -1345,6 +1345,41 @@ toolbar.querySelectorAll('.tool').forEach((b) => {
   b.addEventListener('click', () => openTool(b.dataset.tool));
 });
 
+// ---------- Nhận giọng đọc từ app Voice Clone (qua ?audio=<link>) ----------
+// App Voice Clone gửi mp3 lên kho chung rồi mở Video Editor kèm link ký;
+// bên này tải file về và đặt làm nhạc nền để lồng tiếng cho video.
+async function importAudioFromURL(url) {
+  ensureAudio();
+  if (!audioCtx) { toast('Trình duyệt này không hỗ trợ Web Audio.'); return; }
+  try {
+    toast('Đang tải giọng đọc...');
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('fetch ' + res.status);
+    const buf = await res.arrayBuffer();
+    const audioBuf = await audioCtx.decodeAudioData(buf);
+    pauseMusic();
+    music = {
+      name: 'Giọng đọc từ Voice Clone', buffer: audioBuf,
+      volume: parseFloat(musicVolSlider.value) || 0.8,
+      loop: true, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false
+    };
+    updateAudioUI();
+    toast('Đã nhận giọng đọc, đã đặt làm nhạc nền');
+  } catch (e) {
+    toast('Không tải được file âm thanh (link có thể đã hết hạn 24 giờ). Bạn tải mp3 xuống rồi chọn làm nhạc nền nhé.');
+  }
+}
+
+// Mở app bằng link ?audio=... thì tự nhập file âm thanh đó làm nhạc nền.
+(function () {
+  const params = new URLSearchParams(location.search);
+  const audioURL = params.get('audio');
+  if (!audioURL) return;
+  // Xoá tham số khỏi thanh địa chỉ để tải lại trang không nhập lại.
+  history.replaceState(null, '', location.pathname);
+  importAudioFromURL(audioURL);
+})();
+
 // ---------- Khởi động ----------
 updateFilterUI();
 updateSpeedUI();

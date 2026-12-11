@@ -1,6 +1,6 @@
 /* Service worker cho Video Editor (PWA).
    Cache-first cho tài nguyên tĩnh, network-first cho điều hướng. */
-const CACHE = 'video-editor-v3';
+const CACHE = 'video-editor-v4';
 const CORE = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json'];
 const ICONS = ['icon-192.png', 'icon-512.png', 'icon-512-maskable.png'];
 
