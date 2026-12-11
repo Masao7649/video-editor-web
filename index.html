@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>Video Editor - Cắt Ghép Video</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Video Editor">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="appHeader">
+  <div class="app-title">Video Editor</div>
+  <button id="exportBtn" class="btn primary">Xuất video</button>
+</header>
+
+<main id="main">
+  <!-- Vùng xem trước -->
+  <section id="previewWrap">
+    <div id="canvasBox">
+      <canvas id="previewCanvas"></canvas>
+      <button id="playBtn" class="hidden" aria-label="Phát / Tạm dừng">
+        <span id="playIcon"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg></span>
+        <span id="pauseIcon" class="hidden"><svg viewBox="0 0 24 24" width="30" height="30"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"></rect></svg></span>
+      </button>
+      <div id="emptyState">
+        <svg viewBox="0 0 24 24" width="56" height="56" class="empty-icon"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"></rect><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"></path></svg>
+        <h2>Cắt ghép video ngay trên điện thoại</h2>
+        <p>Nhập một video rồi bắt đầu chỉnh sửa:</p>
+        <ul>
+          <li>Cắt, tách và xóa từng đoạn video</li>
+          <li>Thêm chữ lên video, chọn vị trí và màu chữ</li>
+          <li>Bộ lọc màu, chỉnh độ sáng và độ tương phản</li>
+          <li>Chỉnh tốc độ phát 0.5x đến 2x</li>
+          <li>Thêm nhạc nền và chỉnh âm lượng</li>
+          <li>Xuất video MP4 hoặc WebM</li>
+        </ul>
+        <button id="importBtn" class="btn primary big">Nhập video</button>
+        <p class="hint">Mọi xử lý chạy ngay trên máy của bạn, không tải video lên mạng.</p>
+      </div>
+    </div>
+    <div id="timeRow">
+      <span id="timeLabel">0:00 / 0:00</span>
+      <span id="resLabel"></span>
+    </div>
+  </section>
+
+  <!-- Dòng thời gian -->
+  <section id="timelineWrap" class="hidden">
+    <div id="timeline">
+      <div id="ruler"></div>
+      <div id="segmentsRow"></div>
+      <div id="playhead"></div>
+    </div>
+    <p class="hint small">Chạm hoặc kéo trên dòng thời gian để di chuyển đầu phát. Chạm vào một đoạn để chọn đoạn đó.</p>
+  </section>
+
+  <!-- Các bảng công cụ -->
+  <section id="panelWrap" class="hidden">
+    <!-- Nhập video -->
+    <div class="panel hidden" id="panel-import">
+      <h3>Nhập video</h3>
+      <button class="btn primary" id="importBtn2">Chọn video từ máy</button>
+      <p class="hint" id="videoInfo">Chưa có video nào.</p>
+      <p class="hint">Nhập video mới sẽ thay thế video hiện tại, kể cả các đoạn đã cắt và chữ đã thêm.</p>
+    </div>
+
+    <!-- Cắt -->
+    <div class="panel hidden" id="panel-trim">
+      <h3>Cắt đoạn</h3>
+      <p class="hint" id="segInfoText">Chưa chọn đoạn nào.</p>
+      <label class="slider-label">Bắt đầu <span id="trimStartVal">0:00.0</span></label>
+      <input type="range" id="trimStart" min="0" max="10" step="0.1" value="0">
+      <label class="slider-label">Kết thúc <span id="trimEndVal">0:00.0</span></label>
+      <input type="range" id="trimEnd" min="0" max="10" step="0.1" value="10">
+      <div class="row">
+        <button class="btn" id="splitBtn">Tách tại vị trí hiện tại</button>
+        <button class="btn danger" id="deleteSegBtn">Xóa đoạn này</button>
+      </div>
+      <p class="hint">Kéo 2 thanh trượt để cắt đầu và cuối đoạn đang chọn.</p>
+    </div>
+
+    <!-- Chữ -->
+    <div class="panel hidden" id="panel-text">
+      <h3>Chữ trên video</h3>
+      <div class="row">
+        <input type="text" id="newTextInput" placeholder="Nhập chữ muốn thêm..." maxlength="80">
+        <button class="btn primary" id="addTextBtn">Thêm chữ</button>
+      </div>
+      <div id="textEdit" class="hidden">
+        <label class="slider-label">Nội dung</label>
+        <input type="text" id="editTextInput" maxlength="80">
+        <p class="row label">Vị trí</p>
+        <div class="seg-btns" id="posBtns">
+          <button data-pos="top">Trên</button>
+          <button data-pos="center">Giữa</button>
+          <button data-pos="bottom">Dưới</button>
+        </div>
+        <p class="row label">Căn lề</p>
+        <div class="seg-btns" id="alignBtns">
+          <button data-align="left">Trái</button>
+          <button data-align="center">Giữa</button>
+          <button data-align="right">Phải</button>
+        </div>
+        <label class="slider-label">Cỡ chữ <span id="textSizeVal">32</span></label>
+        <input type="range" id="textSize" min="16" max="80" step="2" value="32">
+        <p class="row label">Màu chữ</p>
+        <div class="swatches" id="colorSwatches"></div>
+        <div class="row two-col">
+          <label>Bắt đầu (giây)<input type="number" id="textStart" min="0" step="0.1" value="0"></label>
+          <label>Kết thúc (giây)<input type="number" id="textEnd" min="0" step="0.1" value="3"></label>
+        </div>
+        <button class="btn danger" id="deleteTextBtn">Xóa chữ này</button>
+      </div>
+      <div id="textList"></div>
+    </div>
+
+    <!-- Bộ lọc -->
+    <div class="panel hidden" id="panel-filter">
+      <h3>Bộ lọc</h3>
+      <div class="chips" id="filterPresets"></div>
+      <label class="slider-label">Độ sáng <span id="brightVal">1.00</span></label>
+      <input type="range" id="brightSlider" min="0.5" max="1.5" step="0.05" value="1">
+      <label class="slider-label">Tương phản <span id="contrastVal">1.00</span></label>
+      <input type="range" id="contrastSlider" min="0.5" max="1.5" step="0.05" value="1">
+      <label class="slider-label">Bão hòa <span id="satVal">1.00</span></label>
+      <input type="range" id="satSlider" min="0" max="2" step="0.05" value="1">
+    </div>
+
+    <!-- Tốc độ -->
+    <div class="panel hidden" id="panel-speed">
+      <h3>Tốc độ phát</h3>
+      <div class="chips" id="speedBtns"></div>
+      <p class="hint">Tốc độ áp dụng cho toàn bộ video và được giữ nguyên khi xuất.</p>
+    </div>
+
+    <!-- Âm thanh -->
+    <div class="panel hidden" id="panel-audio">
+      <h3>Âm thanh</h3>
+      <label class="slider-label">Âm lượng gốc <span id="volVal">100%</span></label>
+      <input type="range" id="volSlider" min="0" max="1" step="0.05" value="1">
+      <button class="btn" id="muteBtn">Tắt tiếng gốc</button>
+      <hr>
+      <h4>Nhạc nền</h4>
+      <button class="btn" id="musicBtn">Chọn nhạc nền</button>
+      <p class="hint" id="musicName">Chưa có nhạc nền.</p>
+      <label class="slider-label">Âm lượng nhạc <span id="musicVolVal">80%</span></label>
+      <input type="range" id="musicVolSlider" min="0" max="1" step="0.05" value="0.8">
+      <div class="row">
+        <button class="btn" id="musicLoopBtn">Lặp lại: Bật</button>
+        <button class="btn danger" id="musicRemoveBtn">Gỡ nhạc</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Thanh công cụ dưới cùng -->
+<nav id="toolbar">
+  <button class="tool" data-tool="import">
+    <svg viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    <span>Nhập video</span>
+  </button>
+  <button class="tool" data-tool="trim">
+    <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5" stroke="currentColor" stroke-width="1.8" fill="none"></circle><circle cx="6" cy="18" r="2.5" stroke="currentColor" stroke-width="1.8" fill="none"></circle><path d="M8.2 7.6L20 19M8.2 16.4L20 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+    <span>Cắt</span>
+  </button>
+  <button class="tool" data-tool="text">
+    <svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path></svg>
+    <span>Chữ</span>
+  </button>
+  <button class="tool" data-tool="filter">
+    <svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path><circle cx="9" cy="6" r="2" fill="currentColor"></circle><circle cx="15" cy="12" r="2" fill="currentColor"></circle><circle cx="7" cy="18" r="2" fill="currentColor"></circle></svg>
+    <span>Bộ lọc</span>
+  </button>
+  <button class="tool" data-tool="speed">
+    <svg viewBox="0 0 24 24"><path d="M4 15a8 8 0 1 1 16 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path><path d="M12 15l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path><path d="M3 19h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
+    <span>Tốc độ</span>
+  </button>
+  <button class="tool" data-tool="audio">
+    <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor"></path><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"></path></svg>
+    <span>Âm thanh</span>
+  </button>
+</nav>
+
+<!-- Hộp thoại xuất video -->
+<div id="exportModal" class="hidden">
+  <div class="modal-card">
+    <h3>Đang xuất video...</h3>
+    <div class="progress"><div id="exportBar"></div></div>
+    <p id="exportLabel">0:00 / 0:00</p>
+    <p class="hint">Xuất chạy theo thời gian thực: video 1 phút mất khoảng 1 phút để xuất. Hãy giữ app mở trong lúc xuất.</p>
+    <button class="btn danger" id="cancelExportBtn">Hủy</button>
+    <div id="exportDone" class="hidden">
+      <p class="done-title">Xuất xong!</p>
+      <a id="downloadLink" href="#" download>Tải video xuống</a>
+      <button class="btn" id="closeExportBtn">Đóng</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<input type="file" id="videoInput" accept="video/*" hidden>
+<input type="file" id="musicInput" accept="audio/*" hidden>
+<video id="videoEl" playsinline preload="auto"></video>
+
+<script src="app.js"></script>
+</body>
+</html>
