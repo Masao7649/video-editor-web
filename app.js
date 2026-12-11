@@ -28,6 +28,16 @@ const exportDone = $('exportDone');
 const downloadLink = $('downloadLink');
 const videoInput = $('videoInput');
 const musicInput = $('musicInput');
+const extractInput = $('extractInput');
+const extractVideoEl = $('extractVideoEl');
+const extractBtn = $('extractBtn');
+const extractProgress = $('extractProgress');
+const extractBar = $('extractBar');
+const extractLabel = $('extractLabel');
+const cancelExtractBtn = $('cancelExtractBtn');
+const extractDone = $('extractDone');
+const extractDoneText = $('extractDoneText');
+const extractDownloadLink = $('extractDownloadLink');
 const emptyState = $('emptyState');
 
 const PALETTE = ['#dbeafe', '#ffe4e6', '#fef3c7', '#e0e7ff', '#d1fae5', '#f3e8ff'];
@@ -53,6 +63,13 @@ let exportMime = '';
 let exportBeginDone = false;
 let recorder = null;
 let recChunks = [];
+
+// Tách âm thanh từ video (kiểu CapCut)
+let extractSource = null;
+let extractGain = null;
+let extractDest = null;
+let extracting = null;   // {fileName, duration, recorder, chunks, mime, ext, rafId, done}
+let extractObjectURL = '';
 
 let texts = [];             // {id, text, start, end, position, align, size, color}
 let selectedTextId = null;
@@ -960,6 +977,166 @@ function pauseMusic() {
     : Math.min(pos, music.buffer.duration);
   music.playing = false;
   stopMusicSource();
+}
+
+// ---------- Tách âm thanh từ video (kiểu CapCut) ----------
+// Chọn định dạng ghi âm: ưu tiên MP4/AAC (iPhone), rồi WebM/Opus.
+function pickAudioMime() {
+  const cands = [
+    ['audio/mp4', '.m4a'],
+    ['audio/mp4;codecs="mp4a.40.2"', '.m4a'],
+    ['audio/webm;codecs=opus', '.webm'],
+    ['audio/webm', '.webm'],
+  ];
+  for (const [m, ext] of cands) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return { mime: m, ext };
+  }
+  return { mime: '', ext: '.webm' };
+}
+
+extractBtn.addEventListener('click', () => extractInput.click());
+extractInput.addEventListener('change', () => {
+  onExtractVideoFile(extractInput.files[0]);
+  extractInput.value = '';
+});
+cancelExtractBtn.addEventListener('click', () => cancelExtraction(true));
+
+async function onExtractVideoFile(file) {
+  if (!file) return;
+  if (!file.type || file.type.indexOf('video/') !== 0) {
+    toast('Hãy chọn một file video.');
+    return;
+  }
+  if (extracting) { toast('Đang tách âm thanh, hãy chờ xong hoặc bấm Hủy.'); return; }
+  if (!window.MediaRecorder) {
+    toast('Trình duyệt này không hỗ trợ tách âm thanh (thiếu MediaRecorder).');
+    return;
+  }
+  ensureAudio();
+  if (!audioCtx) { toast('Trình duyệt này không hỗ trợ Web Audio.'); return; }
+  if (extractObjectURL) URL.revokeObjectURL(extractObjectURL);
+  extractObjectURL = URL.createObjectURL(file);
+  extractVideoEl.src = extractObjectURL;
+  extractVideoEl.load();
+  extractVideoEl.onloadedmetadata = () => {
+    const dur = extractVideoEl.duration;
+    if (!dur || !isFinite(dur) || dur <= 0) {
+      toast('Không đọc được thời lượng video này.');
+      return;
+    }
+    startExtraction(file.name, dur);
+  };
+  extractVideoEl.onerror = () => toast('Không mở được video này.');
+}
+
+function startExtraction(fileName, duration) {
+  // Nối âm thanh của video cần tách vào một đích ghi riêng (không đụng
+  // tới nhạc nền hay âm thanh gốc của video đang chỉnh sửa).
+  if (!extractSource) {
+    extractSource = audioCtx.createMediaElementSource(extractVideoEl);
+    extractGain = audioCtx.createGain();
+    extractDest = audioCtx.createMediaStreamDestination();
+    extractSource.connect(extractGain);
+    extractGain.connect(extractDest);
+    extractGain.connect(audioCtx.destination);
+  }
+  extractGain.gain.value = 1;
+  const { mime, ext } = pickAudioMime();
+  const stream = extractDest.stream;
+  let rec;
+  try {
+    rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  } catch (e) {
+    toast('Không khởi động được bộ ghi âm.');
+    return;
+  }
+  // Tạm dừng video đang chỉnh sửa để âm thanh không lẫn vào nhau.
+  pausePlayback();
+  pauseMusic();
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = () => finishExtraction(chunks, mime, ext);
+  extracting = { fileName, duration, recorder: rec, chunks, mime, ext, rafId: 0, done: false };
+  extractProgress.classList.remove('hidden');
+  extractDone.classList.add('hidden');
+  extractBar.style.width = '0%';
+  extractLabel.textContent = '0:00 / ' + fmt(duration);
+  rec.start(250);
+  const p = extractVideoEl.play();
+  if (p && p.catch) p.catch(() => toast('Không phát được video này để tách âm thanh.'));
+  const step = () => {
+    if (!extracting || extracting.recorder !== rec) return;
+    const cur = extractVideoEl.currentTime || 0;
+    const pct = Math.min(100, (cur / duration) * 100);
+    extractBar.style.width = pct + '%';
+    extractLabel.textContent = fmt(cur) + ' / ' + fmt(duration);
+    if (cur >= duration - 0.05) { stopExtractRecorder(); return; }
+    extracting.rafId = requestAnimationFrame(step);
+  };
+  extracting.rafId = requestAnimationFrame(step);
+}
+
+function stopExtractRecorder() {
+  if (!extracting) return;
+  cancelAnimationFrame(extracting.rafId);
+  try { extractVideoEl.pause(); } catch (e) {}
+  if (extracting.recorder && extracting.recorder.state !== 'inactive') {
+    extracting.recorder.stop();
+  }
+}
+
+// Video chạy hết: dừng bộ ghi để lấy file.
+extractVideoEl.addEventListener('ended', () => {
+  if (extracting) stopExtractRecorder();
+});
+
+async function finishExtraction(chunks, mime, ext) {
+  const cur = extracting;
+  if (!cur) return;
+  extracting = null;
+  extractProgress.classList.add('hidden');
+  const blob = new Blob(chunks, { type: mime || 'audio/webm' });
+  if (!blob.size) {
+    toast('Tách âm thanh thất bại, không thu được dữ liệu.');
+    return;
+  }
+  const base = cur.fileName.replace(/\.[^.]+$/, '') || 'am-thanh';
+  const dlURL = URL.createObjectURL(blob);
+  extractDownloadLink.href = dlURL;
+  extractDownloadLink.download = base + '-audio' + ext;
+  extractDownloadLink.textContent = 'Tải file âm thanh xuống (' + base + '-audio' + ext + ')';
+  extractDone.classList.remove('hidden');
+  extractDoneText.textContent = 'Đã tách âm thanh từ "' + cur.fileName + '" (' + fmt(cur.duration) + '). Âm thanh này đã được đặt làm nhạc nền.';
+  // Đặt âm thanh vừa tách làm nhạc nền để dùng ngay trong video đang sửa.
+  try {
+    const buf = await blob.arrayBuffer();
+    const audioBuf = await audioCtx.decodeAudioData(buf);
+    pauseMusic();
+    music = {
+      name: base + '-audio' + ext, buffer: audioBuf,
+      volume: parseFloat($('musicVolSlider').value) || 0.8,
+      loop: true, source: null, offset: 0, startedAt: 0, startOffset: 0, playing: false
+    };
+    updateAudioUI();
+    toast('Đã tách âm thanh xong, đã đặt làm nhạc nền');
+  } catch (e) {
+    toast('Đã tách xong file âm thanh, nhưng trình duyệt không giải mã được để làm nhạc nền. Bạn vẫn tải file xuống được.');
+  }
+}
+
+function cancelExtraction(showMsg) {
+  if (!extracting) return;
+  const rec = extracting.recorder;
+  cancelAnimationFrame(extracting.rafId);
+  extracting = null;
+  try { extractVideoEl.pause(); } catch (e) {}
+  if (rec) {
+    rec.onstop = null;
+    rec.ondataavailable = null;
+    if (rec.state !== 'inactive') { try { rec.stop(); } catch (e) {} }
+  }
+  extractProgress.classList.add('hidden');
+  if (showMsg) toast('Đã hủy tách âm thanh.');
 }
 
 // ---------- Xuất video ----------

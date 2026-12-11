@@ -155,6 +155,19 @@
         <button class="btn" id="musicLoopBtn">Lặp lại: Bật</button>
         <button class="btn danger" id="musicRemoveBtn">Gỡ nhạc</button>
       </div>
+      <hr>
+      <h4>Tách âm thanh từ video</h4>
+      <p class="hint">Lấy âm thanh từ một video khác để làm nhạc nền, giống như tính năng tách âm thanh trong CapCut.</p>
+      <button class="btn" id="extractBtn">Chọn video để tách âm thanh</button>
+      <div id="extractProgress" class="hidden">
+        <div class="progress"><div id="extractBar"></div></div>
+        <p id="extractLabel">0:00 / 0:00</p>
+        <button class="btn danger" id="cancelExtractBtn">Hủy</button>
+      </div>
+      <div id="extractDone" class="hidden">
+        <p class="hint" id="extractDoneText">Đã tách âm thanh xong.</p>
+        <a id="extractDownloadLink" href="#" download>Tải file âm thanh xuống</a>
+      </div>
     </div>
   </section>
 </main>
@@ -207,7 +220,9 @@
 
 <input type="file" id="videoInput" accept="video/*" hidden>
 <input type="file" id="musicInput" accept="audio/*" hidden>
+<input type="file" id="extractInput" accept="video/*" hidden>
 <video id="videoEl" playsinline preload="auto"></video>
+<video id="extractVideoEl" playsinline preload="auto"></video>
 
 <script src="app.js"></script>
 </body>

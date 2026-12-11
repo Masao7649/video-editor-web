@@ -556,7 +556,7 @@ label input[type="number"] { margin-top: 4px; }
   overflow: hidden;
 }
 
-#exportBar {
+#exportBar, #extractBar {
   height: 100%;
   width: 0%;
   background: var(--accent);
@@ -564,11 +564,25 @@ label input[type="number"] { margin-top: 4px; }
   transition: width 0.15s linear;
 }
 
-#exportLabel {
+#exportLabel, #extractLabel {
   font-variant-numeric: tabular-nums;
   margin: 10px 0;
   color: var(--text);
 }
+
+#extractDownloadLink {
+  display: block;
+  text-align: center;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  padding: 12px;
+  border-radius: 999px;
+  margin: 8px 0;
+}
+
+#extractProgress, #extractDone { margin-top: 10px; }
 
 .done-title {
   font-size: 16px;
@@ -622,8 +636,8 @@ body.exporting #toolbar {
   pointer-events: none;
 }
 
-/* Video gốc: ẩn khỏi màn hình nhưng vẫn phát được tiếng */
-#videoEl {
+/* Video gốc và video tách âm thanh: ẩn khỏi màn hình nhưng vẫn phát được tiếng */
+#videoEl, #extractVideoEl {
   position: absolute;
   width: 1px;
   height: 1px;
