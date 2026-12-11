@@ -1,7 +1,7 @@
 /* Service worker cho Video Editor (PWA).
    Cache-first cho tài nguyên tĩnh, network-first cho điều hướng. */
-const CACHE = 'video-editor-v13';
-const CORE = ['./', 'index.html', 'app.js?v=13', 'style.css?v=13', 'manifest.json'];
+const CACHE = 'video-editor-v14';
+const CORE = ['./', 'index.html', 'app.js?v=13', 'style.css?v=14', 'manifest.json'];
 const ICONS = ['icon-192.png', 'icon-512.png', 'icon-512-maskable.png'];
 
 self.addEventListener('install', (event) => {

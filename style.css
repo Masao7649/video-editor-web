@@ -40,6 +40,8 @@ body {
   touch-action: manipulation;
 }
 
+.hidden { display: none !important; }
+
 .clone-audio-item {
   display: block;
   width: 100%;
@@ -69,6 +71,13 @@ body {
   font-weight: 700;
   letter-spacing: 0.2px;
   color: var(--text);
+}
+
+#appVersion {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  vertical-align: middle;
 }
 
 .header-actions {
